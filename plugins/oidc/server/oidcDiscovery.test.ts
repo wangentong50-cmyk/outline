@@ -5,7 +5,10 @@ import {
   type StrictRequest,
 } from "msw";
 import { server } from "@server/test/msw";
-import { fetchOIDCConfiguration } from "./oidcDiscovery";
+import {
+  fetchOIDCConfiguration,
+  fetchOIDCConfigurationWithRetry,
+} from "./oidcDiscovery";
 
 const captureRequest = (url: string, response: Response | (() => Response)) => {
   const captured: { request?: StrictRequest<DefaultBodyType> } = {};
@@ -203,5 +206,50 @@ describe("fetchOIDCConfiguration", () => {
       "https://example.com/.well-known/openid-configuration"
     );
     expect(result).toEqual(mockConfig);
+  });
+});
+
+describe("fetchOIDCConfigurationWithRetry", () => {
+  const mockConfig = {
+    issuer: "https://example.com",
+    authorization_endpoint: "https://example.com/auth",
+    token_endpoint: "https://example.com/token",
+    userinfo_endpoint: "https://example.com/userinfo",
+  };
+
+  it("should retry until discovery succeeds", async () => {
+    let attempts = 0;
+    server.use(
+      http.get("https://example.com/.well-known/openid-configuration", () => {
+        attempts++;
+        return attempts < 3
+          ? new HttpResponse("Not Found", { status: 404 })
+          : HttpResponse.json(mockConfig);
+      })
+    );
+
+    const result = await fetchOIDCConfigurationWithRetry(
+      "https://example.com",
+      5,
+      1
+    );
+
+    expect(attempts).toBe(3);
+    expect(result).toEqual(mockConfig);
+  });
+
+  it("should throw after exhausting attempts", async () => {
+    let attempts = 0;
+    server.use(
+      http.get("https://example.com/.well-known/openid-configuration", () => {
+        attempts++;
+        return new HttpResponse("Not Found", { status: 404 });
+      })
+    );
+
+    await expect(
+      fetchOIDCConfigurationWithRetry("https://example.com", 3, 1)
+    ).rejects.toThrow("Failed to fetch OIDC configuration: 404 Not Found");
+    expect(attempts).toBe(3);
   });
 });

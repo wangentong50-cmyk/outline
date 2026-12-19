@@ -2,7 +2,7 @@ import Router from "@koa/router";
 import { toError } from "@shared/utils/error";
 import Logger from "@server/logging/Logger";
 import env from "../env";
-import { fetchOIDCConfiguration } from "../oidcDiscovery";
+import { fetchOIDCConfigurationWithRetry } from "../oidcDiscovery";
 import { createOIDCRouter } from "./oidcRouter";
 
 const router = new Router();
@@ -39,7 +39,7 @@ if (hasManualConfig) {
     try {
       Logger.debug("plugins", "Starting OIDC configuration discovery");
 
-      const oidcConfig = await fetchOIDCConfiguration(env.OIDC_ISSUER_URL!);
+      const oidcConfig = await fetchOIDCConfigurationWithRetry(env.OIDC_ISSUER_URL!);
 
       // Set environment variables for OIDC endpoints so they can be read by OIDC OAuth class
       env.OIDC_AUTH_URI = oidcConfig.authorization_endpoint;

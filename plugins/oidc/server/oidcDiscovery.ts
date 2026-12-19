@@ -90,3 +90,39 @@ export async function fetchOIDCConfiguration(
     throw error;
   }
 }
+
+/**
+ * Fetches OIDC configuration, retrying with exponential backoff so that a
+ * provider which is temporarily unavailable at startup does not prevent
+ * discovery from succeeding once it becomes reachable.
+ *
+ * @param issuerUrl - the OIDC issuer URL.
+ * @param maxAttempts - the maximum number of attempts, including the first.
+ * @param initialDelayMs - the delay before the second attempt, doubled after
+ * each subsequent failure.
+ * @returns a promise resolving to the OIDC configuration.
+ * @throws the error from the final attempt if every attempt fails.
+ */
+export async function fetchOIDCConfigurationWithRetry(
+  issuerUrl: string,
+  maxAttempts = 5,
+  initialDelayMs = 1000
+): Promise<OIDCConfiguration> {
+  let delayMs = initialDelayMs;
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchOIDCConfiguration(issuerUrl);
+    } catch (error) {
+      if (attempt >= maxAttempts) {
+        throw error;
+      }
+
+      Logger.warn(
+        `OIDC configuration discovery attempt ${attempt} of ${maxAttempts} failed, retrying in ${delayMs}ms`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      delayMs *= 2;
+    }
+  }
+}

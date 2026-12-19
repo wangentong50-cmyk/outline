@@ -2,7 +2,9 @@ import passport from "@outlinewiki/koa-passport";
 import Koa from "koa";
 import bodyParser from "koa-body";
 import Router from "@koa/router";
+import { toError } from "@shared/utils/error";
 import { AuthenticationError } from "@server/errors";
+import Logger from "@server/logging/Logger";
 import authMiddleware from "@server/middlewares/authentication";
 import coalesceBody from "@server/middlewares/coaleseBody";
 import { Collection, Team, View } from "@server/models";
@@ -19,7 +21,10 @@ router.use(passport.initialize());
 
 // dynamically register available authentication provider routes
 void (async () => {
-  const resolvedRouters = await Promise.all(
+  // A provider whose router fails to resolve, for example OIDC discovery
+  // against a temporarily unavailable issuer, must not crash the process
+  // with an unhandled rejection or prevent the other providers mounting.
+  const resolvedRouters = await Promise.allSettled(
     AuthenticationHelper.providers.map((provider) =>
       Promise.resolve(provider.value.router)
     )
@@ -27,9 +32,14 @@ void (async () => {
 
   // The OAuth actor must come from the browser session, not a link.
   router.use(authMiddleware({ optional: true, transports: ["cookie"] }));
-  for (const resolvedRouter of resolvedRouters) {
-    if (resolvedRouter) {
-      router.use("/", resolvedRouter.routes());
+  for (const result of resolvedRouters) {
+    if (result.status === "rejected") {
+      Logger.error(
+        "Failed to register authentication provider routes",
+        toError(result.reason)
+      );
+    } else if (result.value) {
+      router.use("/", result.value.routes());
     }
   }
 })();
